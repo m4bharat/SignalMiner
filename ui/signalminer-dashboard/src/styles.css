@@ -1021,3 +1021,36 @@ dd {
 }
 .email-sent-status.is-failed { background: #fff0d5; color: #785117; }
 .email-sent-status.is-invalid { background: #fce5e2; color: #962f27; }
+.verification-progress { display: grid; gap: 0.55rem; padding: 1rem; background: #f0f6f2; border-bottom: 1px solid #dfe5dc; }
+.verification-progress progress { width: 100%; }
+.verification-progress button { justify-self: start; }
+
+/* Keep the working list compact; assessment details remain in the lead panel. */
+.lead-table .lead-list-header { align-items: flex-start; flex-wrap: wrap; }
+.lead-list-header h2 { margin: 0 0 0.25rem; }
+.grid-intro { margin: 0; max-width: 42ch; color: #61706b; font-size: 0.82rem; line-height: 1.45; }
+.lead-list-actions, .grid-navigation { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+.lead-list-actions button { padding: 0.6rem 0.8rem; font-size: 0.83rem; }
+.grid-navigation { justify-content: space-between; padding: 0.65rem 1rem; background: #fafbf8; color: #596761; font-size: 0.82rem; border-bottom: 1px solid #e5e9e2; }
+.grid-page-size { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
+.lead-grid { min-width: 680px; }
+.lead-grid caption { text-align: left; padding: 0.65rem 1rem; color: #61706b; font-size: 0.76rem; line-height: 1.5; }
+.lead-grid th { background: #f3f6f1; letter-spacing: 0.025em; padding: 0.7rem 0.8rem; white-space: nowrap; }
+.lead-grid td { padding: 0.9rem 0.8rem; line-height: 1.45; }
+.lead-grid tbody tr:focus-visible { outline: 2px solid #26706b; outline-offset: -2px; }
+.lead-grid td strong { display: block; color: #20352f; font-size: 0.85rem; font-weight: 600; }
+.lead-grid .grid-secondary { display: block; margin-top: 0.3rem; color: #66766f; font-size: 0.76rem; line-height: 1.45; }
+.grid-status-cell { width: 17%; }
+.grid-status-cell .email-sent-status { margin-top: 0; }
+.grid-select-all, .grid-lead-identity { display: flex; align-items: flex-start; gap: 0.65rem; }
+.grid-select-all { align-items: center; margin: 0; font-size: inherit; }
+.grid-select-all input, .grid-lead-identity > input { width: 1rem; height: 1rem; min-width: 1rem; margin: 0.15rem 0 0; accent-color: #194f4c; }
+.grid-lead-cell { min-width: 180px; }
+.grid-lead-identity > div { min-width: 0; }
+.lead-grid .grid-email { font-size: 0.8rem; color: #354c43; overflow-wrap: anywhere; }
+.grid-source a { color: #28615a; text-decoration: underline; text-underline-offset: 2px; }
+.grid-priority-cell { width: 15%; }
+.grid-activity-cell { min-width: 135px; }
+.grid-activity-cell time { display: block; margin-top: 0.3rem; color: #66766f; font-size: 0.76rem; }
+.lead-grid .grid-contact { display: inline-block; margin-top: 0.5rem; color: #4f6258; font-size: 0.75rem; }
+.lead-grid .grid-contact-blocked { color: #962f27; font-weight: 600; }

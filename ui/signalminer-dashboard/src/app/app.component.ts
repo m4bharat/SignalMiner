@@ -1,4 +1,6 @@
 import { hasUnresolvedVariables, runReviewedEmails, SendProgress } from './selected-email-run';
+import { runEmailVerification, VerificationProgress, VerificationTarget } from './email-verification-run';
+import { leadGridSummary, contactStatusLabel } from './lead-grid-summary';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -64,6 +66,10 @@ interface OutreachCapacity { dailySendLimit: number; delayBetweenMessagesSeconds
 interface ReviewedEmail { lead: Lead; preview: EmailPreview | null; form: FormData | null; warning: string; }
 
 interface Lead {
+  isEmailVerified: boolean;
+  emailVerificationStatus: string;
+  emailVerificationSubStatus?: string;
+  emailVerificationCheckedAt?: string;
   emailSendStatus: 'InvalidEmail' | 'Failed' | 'Sent' | 'NotSent';
   suppression?: Suppression;
   firstName?: string;
@@ -212,6 +218,10 @@ export class AppComponent {
   protected readonly maxOutreachScore = signal<number | null>(null);
   protected readonly hasEmail = signal('');
   protected readonly emailSendStatus = signal('');
+  protected readonly emailCheck = signal('');
+  protected readonly emailVerifying = signal(false);
+  protected readonly verificationProgress = signal<VerificationProgress | null>(null);
+  private verificationStop: AbortController | null = null;
   protected readonly hasLinkedIn = signal('');
   protected readonly hasWebsite = signal('');
   protected readonly sortBy = signal('rank');
@@ -325,6 +335,47 @@ export class AppComponent {
     this.search();
   }
 
+  protected async verifyAllEmails(): Promise<void> {
+    if (this.emailVerifying() || this.emailSending() || this.reviewOpen()) return;
+    this.emailVerifying.set(true);
+    this.verificationProgress.set(null);
+    const stop = new AbortController();
+    this.verificationStop = stop;
+    try {
+      const targets = await firstValueFrom(this.http.get<VerificationTarget[]>(`${this.apiBase}/email-verification/targets`));
+      const result = await runEmailVerification(targets, async target => {
+        try {
+          const updated = await firstValueFrom(this.http.post<Lead>(`${this.apiBase}/email-verification/leads/${target.leadId}`, { expectedEmail: target.email }));
+          this.applyVerificationResult(updated);
+          return updated;
+        } catch (error) {
+          const saved = (error as HttpErrorResponse).error?.lead as Lead | undefined;
+          if (saved?.id === target.leadId) this.applyVerificationResult(saved);
+          throw error;
+        }
+      },
+        stop.signal, progress => this.verificationProgress.set(progress));
+      this.message.set(`Email verification: ${result.valid} verified, ${result.invalid} invalid, ${result.unknown} unknown/unavailable, ${result.blocked} policy-blocked, ${result.skipped} changed/deleted, ${result.remaining} unchecked. No emails sent.${result.error ? ' ' + result.error : ''}`);
+    } catch (error) {
+      this.message.set(this.getErrorMessage(error as HttpErrorResponse, 'Could not start email verification. No emails sent.'));
+    } finally {
+      this.emailVerifying.set(false);
+      this.verificationStop = null;
+      this.search(false, true);
+    }
+  }
+
+  protected stopEmailVerification(): void { this.verificationStop?.abort(); }
+
+  protected readonly gridSummary = leadGridSummary;
+  protected readonly contactLabel = contactStatusLabel;
+
+  private applyVerificationResult(updated: Lead): void {
+    this.leads.update(leads => leads.map(lead => lead.id === updated.id ? { ...lead, ...updated, suppression: lead.suppression } : lead));
+    const selected = this.selectedLead();
+    if (selected?.id === updated.id) this.selectedLead.set({ ...selected, ...updated, suppression: selected.suppression });
+  }
+
   protected search(resetPage = true, preserveDraft = false): void {
     const min = this.minOutreachScore();
     const max = this.maxOutreachScore();
@@ -348,6 +399,7 @@ export class AppComponent {
       country: this.country().trim(), company: this.companyFilter().trim(),
       hasEmail: this.hasEmail(), hasLinkedIn: this.hasLinkedIn(), hasWebsite: this.hasWebsite(),
       emailSendStatus: this.emailSendStatus(),
+      emailCheck: this.emailCheck(),
       sortBy: this.sortBy()
     })) {
       if (value) params = params.set(key, value);
@@ -504,6 +556,7 @@ export class AppComponent {
     this.maxOutreachScore.set(null);
     this.hasEmail.set('');
     this.emailSendStatus.set('');
+    this.emailCheck.set('');
     this.hasLinkedIn.set('');
     this.hasWebsite.set('');
     this.sortBy.set('rank');
@@ -615,7 +668,7 @@ export class AppComponent {
   }
 
   protected canSendSelectedLeads(): boolean {
-    return this.selectedEmailLeadCount() > 0 && !this.emailSending();
+    return this.selectedEmailLeadCount() > 0 && !this.emailSending() && !this.emailVerifying();
   }
 
   protected canSendPrimaryEmail(): boolean {
@@ -863,7 +916,7 @@ export class AppComponent {
   }
 
   protected async sendSelectedEmails(): Promise<void> {
-    if (this.emailSending() || this.reviewOpen()) return;
+    if (this.emailSending() || this.emailVerifying() || this.reviewOpen()) return;
     const selected = this.leads().filter(lead => this.selectedLeadIds().has(lead.id));
     if (!selected.length) return;
     this.loading.set(true);
@@ -920,7 +973,7 @@ export class AppComponent {
     const lead = this.selectedLead();
     if (!lead) return;
 
-    if (this.emailSending()) return;
+    if (this.emailSending() || this.emailVerifying()) return;
 
     this.loading.set(true);
     this.emailSending.set(true);
@@ -1151,6 +1204,7 @@ export class AppComponent {
       lead &&
       this.canEmailLead(lead) &&
       !this.emailSending() &&
+      !this.emailVerifying() &&
       this.activeEmailLeadId() === lead.id &&
       this.isValidEmail(this.emailTo()) &&
       lead.publicEmail &&

@@ -84,6 +84,8 @@ public sealed class LeadRepository(SignalMinerDbContext db) : ILeadRepository
 
         if (request.EmailSendStatus is { } emailSendStatus)
             query = query.Where(LeadEmailStatus.Matches(emailSendStatus));
+        if (request.EmailCheck is { } emailCheck)
+            query = query.Where(LeadEmailCheck.Matches(emailCheck));
 
         if (request.SourceKind is not null)
         {
@@ -98,8 +100,8 @@ public sealed class LeadRepository(SignalMinerDbContext db) : ILeadRepository
         if (request.HasEmail is not null)
         {
             query = request.HasEmail.Value
-                ? query.Where(x => x.PublicEmail != null && x.PublicEmail != string.Empty)
-                : query.Where(x => x.PublicEmail == null || x.PublicEmail == string.Empty);
+                ? query.Where(x => x.PublicEmail != null && x.PublicEmail.Trim() != string.Empty)
+                : query.Where(x => x.PublicEmail == null || x.PublicEmail.Trim() == string.Empty);
         }
 
         if (request.HasLinkedIn is not null)

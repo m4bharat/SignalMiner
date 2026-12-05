@@ -57,6 +57,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILeadImportService, LeadImportService>();
         services.AddScoped<ILeadWorkflow, LeadWorkflow>();
         services.AddScoped<IManualEmailService, ManualEmailService>();
+        services.AddScoped<ILeadEmailVerificationService, LeadEmailVerificationService>();
         services.AddScoped<IEmailDeliveryService, SmtpEmailDeliveryService>();
         services.AddSignalMinerVerification(configuration);
         services.AddScoped<IWebsiteExtractionService, WebsiteExtractionService>();

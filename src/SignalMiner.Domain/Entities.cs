@@ -62,6 +62,7 @@ public enum OutreachEventType
 }
 
 public enum EmailSendStatus { NotSent, InvalidEmail, Failed, Sent }
+public enum EmailCheckStatus { NotChecked, Verified, Invalid, CouldNotVerify, Blocked, NoEmail }
 
 public sealed class Lead
 {

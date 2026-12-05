@@ -133,13 +133,25 @@
         </select>
       </label>
       <label>
-        Email status
+        Sending status
         <select [ngModel]="emailSendStatus()" (ngModelChange)="emailSendStatus.set($event)">
           <option value="">Any</option>
           <option value="InvalidEmail">Invalid email</option>
           <option value="Failed">Failed</option>
           <option value="Sent">Sent</option>
           <option value="NotSent">Not sent</option>
+        </select>
+      </label>
+      <label>
+        Email check
+        <select [ngModel]="emailCheck()" (ngModelChange)="emailCheck.set($event)">
+          <option value="">Any</option>
+          <option value="Verified">Verified</option>
+          <option value="Invalid">Invalid</option>
+          <option value="CouldNotVerify">Could not verify</option>
+          <option value="Blocked">Blocked</option>
+          <option value="NotChecked">Not checked</option>
+          <option value="NoEmail">No email</option>
         </select>
       </label>
       <details class="advanced-filters">
@@ -270,84 +282,120 @@
     </aside>
 
     <section class="lead-table">
-      <header>
-        <h2>Leads</h2>
-        <div class="pager">
-          <button type="button" class="secondary" (click)="sendSelectedEmails()" [disabled]="!canSendSelectedLeads()">
+      <header class="lead-list-header">
+        <div>
+          <h2>Leads</h2>
+          <p class="grid-intro">{{ total() }} matching leads · Select a row to review details and email history.</p>
+        </div>
+        <div class="lead-list-actions">
+          <button type="button" class="secondary" (click)="verifyAllEmails()"
+            [disabled]="emailVerifying() || emailSending() || reviewOpen() || loading()"
+            title="Checks every saved email address, across all pages and filters. No emails are sent.">
+            {{ emailVerifying() ? 'Verifying…' : 'Verify all emails' }}
+          </button>
+          <button type="button" (click)="sendSelectedEmails()" [disabled]="!canSendSelectedLeads()">
             Send selected ({{ selectedEmailLeadCount() }})
           </button>
-          <span>{{ pageStart() }}-{{ pageEnd() }} of {{ total() }}</span>
-          <select [ngModel]="pageSize()" (ngModelChange)="changePageSize($event)">
-            <option [ngValue]="10">10</option>
-            <option [ngValue]="25">25</option>
-            <option [ngValue]="50">50</option>
-            <option [ngValue]="100">100</option>
-          </select>
-          <button type="button" class="icon-button" (click)="previousPage()" [disabled]="loading() || page() <= 1" title="Previous page">&lt;</button>
-          <span>Page {{ page() }} / {{ totalPages() }}</span>
-          <button type="button" class="icon-button" (click)="nextPage()" [disabled]="loading() || page() >= totalPages()" title="Next page">&gt;</button>
         </div>
       </header>
-      <table>
+      <div class="grid-navigation">
+        <span>{{ pageStart() }}–{{ pageEnd() }} of {{ total() }}</span>
+        <div class="pager">
+          <label class="grid-page-size">Rows
+            <select aria-label="Rows per page" [ngModel]="pageSize()" (ngModelChange)="changePageSize($event)">
+              <option [ngValue]="10">10</option><option [ngValue]="25">25</option>
+              <option [ngValue]="50">50</option><option [ngValue]="100">100</option>
+            </select>
+          </label>
+          <button type="button" class="icon-button" (click)="previousPage()" [disabled]="loading() || page() <= 1" aria-label="Previous page">&lt;</button>
+          <span>{{ page() }} / {{ totalPages() }}</span>
+          <button type="button" class="icon-button" (click)="nextPage()" [disabled]="loading() || page() >= totalPages()" aria-label="Next page">&gt;</button>
+        </div>
+      </div>
+      @if (emailVerifying() || verificationProgress()) {
+        <section class="verification-progress" aria-label="Email verification progress" role="status" aria-live="polite">
+          @if (verificationProgress(); as progress) {
+            <strong>{{ emailVerifying() ? 'Verifying saved emails' : progress.stopped ? 'Verification stopped' : 'Verification complete' }}</strong>
+            <progress [value]="progress.checked + progress.skipped" [max]="progress.total || 1" aria-label="Addresses checked"></progress>
+            <span>{{ progress.checked + progress.skipped }} / {{ progress.total }} processed · {{ progress.valid }} verified · {{ progress.invalid }} invalid · {{ progress.unknown }} unknown/unavailable · {{ progress.blocked }} blocked · {{ progress.skipped }} skipped · {{ progress.remaining }} unchecked</span>
+            @if (progress.current) { <span>Checking {{ progress.current }}</span> }
+            @if (progress.error) { <span>{{ progress.error }}</span> }
+          } @else { <strong>Preparing all saved email addresses…</strong> }
+          <span>No emails are sent. Unknown means the mailbox could not be verified, not that it is invalid.</span>
+          @if (emailVerifying()) { <button type="button" class="secondary" (click)="stopEmailVerification()">Stop after current check</button> }
+        </section>
+      }
+      <table class="lead-grid">
+        <caption>Sending shows email submission history. Email check shows mailbox verification, not inbox delivery.</caption>
         <thead>
           <tr>
-            <th class="select-column">
-              <input
-                type="checkbox"
-                [checked]="allPageEmailLeadsSelected()"
-                [indeterminate]="somePageEmailLeadsSelected()"
-                [disabled]="selectableEmailLeads().length === 0 || emailSending()"
-                (click)="togglePageLeadSelection($event)"
-                aria-label="Select all contacts on this page for email">
-              <span>Email</span>
-            </th>
-            <th>Lead</th>
+            <th>Sending</th>
+            <th>Email check</th>
+            <th><label class="grid-select-all">
+              <input type="checkbox" [checked]="allPageEmailLeadsSelected()" [indeterminate]="somePageEmailLeadsSelected()"
+                [disabled]="selectableEmailLeads().length === 0 || emailSending() || emailVerifying()"
+                (click)="togglePageLeadSelection($event)" aria-label="Select all contacts on this page for email">
+              Lead
+            </label></th>
             <th>Priority</th>
-            <th>Outreach /10</th>
-            <th>Fit</th>
-            <th>Contact</th>
-            <th>Email status</th>
-            <th>Source</th>
+            <th>Last activity</th>
           </tr>
         </thead>
         <tbody>
           @for (lead of leads(); track lead.id) {
-            <tr (click)="selectLead(lead)" [class.active]="selectedLead()?.id === lead.id">
-              <td class="select-column">
-                <input
-                  type="checkbox"
-                  [checked]="isLeadSelectedForEmail(lead)"
-                  [disabled]="!canEmailLead(lead) || emailSending()"
-                  (click)="toggleLeadSelection(lead, $event)"
-                  [attr.aria-label]="'Select ' + lead.displayName + ' for email'">
-              </td>
-              <td>
-                <strong>{{ lead.displayName }}</strong>
-                <span>{{ lead.company?.name || lead.roleTitle || 'Independent' }}</span>
-              </td>
-              <td><span>{{ lead.priorityGroup || '—' }}</span>@if (lead.rank != null) { <span>Rank {{ lead.rank }}</span> }</td>
-              <td>{{ lead.outreachFitScore ?? '—' }}</td>
-              <td><meter min="0" max="100" [value]="lead.fitScore"></meter>{{ lead.fitScore }}</td>
-              <td>{{ lead.contactStatus }}</td>
-              <td>
+            @let summary = gridSummary(lead);
+            <tr (click)="selectLead(lead)" [class.active]="selectedLead()?.id === lead.id" tabindex="0" (keydown.enter)="$event.target === $event.currentTarget && selectLead(lead)">
+              <td class="grid-status-cell">
                 <span class="email-sent-status" [class.is-sent]="lead.emailSendStatus === 'Sent'"
-                  [class.is-failed]="lead.emailSendStatus === 'Failed'" [class.is-invalid]="lead.emailSendStatus === 'InvalidEmail'"
-                  [title]="lead.emailSendStatus === 'Sent' ? 'A non-test email was submitted to SMTP. Delivery is not confirmed.' : lead.emailSendStatus === 'Failed' ? 'Verification was blocked or a send failed/is uncertain. Review history before retrying; this does not mean the address is invalid.' : lead.emailSendStatus === 'InvalidEmail' ? 'The address or receiving domain was confirmed invalid.' : 'No successful or failed non-test attempt recorded.'">
-                  {{ lead.emailSendStatus === 'InvalidEmail' ? 'Invalid email' : lead.emailSendStatus === 'NotSent' ? 'Not sent' : lead.emailSendStatus }}
+                  [class.is-failed]="lead.emailSendStatus === 'Failed'" [class.is-invalid]="lead.emailSendStatus === 'InvalidEmail'">
+                  {{ summary.sendingLabel }}
                 </span>
+                <span class="grid-secondary">{{ summary.sendingDetail }}</span>
               </td>
-              <td>
-                @if (primarySource(lead).url) {
-                  <a [href]="primarySource(lead).url" target="_blank">{{ primarySource(lead).label }}</a>
-                } @else {
-                  {{ primarySource(lead).label }}
+              <td class="grid-status-cell">
+                <span class="email-sent-status" [class.is-sent]="summary.checkTone === 'good'"
+                  [class.is-invalid]="summary.checkTone === 'bad'" [class.is-failed]="summary.checkTone === 'warning'"
+                  [title]="lead.emailVerificationCheckedAt ? 'Last checked ' + formatContactedAt(lead.emailVerificationCheckedAt) : 'Not checked yet'">
+                  {{ summary.checkLabel }}
+                </span>
+                <span class="grid-secondary">{{ summary.checkDetail }}</span>
+              </td>
+              <td class="grid-lead-cell">
+                <div class="grid-lead-identity">
+                  <input type="checkbox" [checked]="isLeadSelectedForEmail(lead)"
+                    [disabled]="!canEmailLead(lead) || emailSending() || emailVerifying()"
+                    (click)="toggleLeadSelection(lead, $event)" [attr.aria-label]="'Select ' + lead.displayName + ' for email'">
+                  <div>
+                    <strong>{{ lead.displayName }}</strong>
+                    <span class="grid-email">{{ lead.publicEmail || 'No email address' }}</span>
+                    <span class="grid-secondary grid-source">
+                      {{ lead.company?.name || lead.roleTitle || 'Company not provided' }}
+                      @if (primarySource(lead).label !== 'None') {
+                        · @if (primarySource(lead).url) {
+                          <a [href]="primarySource(lead).url" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">{{ primarySource(lead).label }}</a>
+                        } @else { {{ primarySource(lead).label }} }
+                      }
+                    </span>
+                  </div>
+                </div>
+              </td>
+              <td class="grid-priority-cell">
+                <strong>{{ lead.rank != null ? '#' + lead.rank : lead.priorityGroup || 'Not ranked' }}</strong>
+                @if (lead.rank != null && lead.priorityGroup) { <span class="grid-secondary">{{ lead.priorityGroup }}</span> }
+                @if (lead.outreachFitScore != null) { <span class="grid-secondary">Outreach fit {{ lead.outreachFitScore }}/10</span> }
+              </td>
+              <td class="grid-activity-cell">
+                @if (summary.latestActivity; as activity) {
+                  <strong>{{ activity.kind === 'Failed' ? 'Failed attempt' : 'Email submitted' }}</strong>
+                  <time [attr.datetime]="activity.occurredAt">{{ formatContactedAt(activity.occurredAt) }}</time>
+                } @else { <span class="grid-secondary">No email activity</span> }
+                @if (lead.contactStatus !== 'NotContacted' || lead.suppression) {
+                  <span class="grid-contact" [class.grid-contact-blocked]="lead.contactStatus === 'DoNotContact' || lead.suppression">{{ lead.suppression ? 'Do not contact' : contactLabel(lead.contactStatus) }}</span>
                 }
               </td>
             </tr>
           } @empty {
-            <tr>
-              <td colspan="8" class="empty">No leads yet. Run discovery or adjust filters.</td>
-            </tr>
+            <tr><td colspan="5" class="empty">No matching leads. Adjust your filters or add a contact.</td></tr>
           }
         </tbody>
       </table>
@@ -611,7 +659,7 @@
                 <button type="button" class="secondary" (click)="regenerateOpening()" [disabled]="emailTemplates().length === 0">{{ emailStrings.ui.buttons.personalize }}</button>
                 <button type="button" class="secondary" (click)="previewEmail()" [disabled]="emailTemplates().length === 0">{{ emailStrings.ui.buttons.preview }}</button>
                 <button type="button" class="secondary" (click)="resetToTemplate()" [disabled]="emailTemplates().length === 0">{{ emailStrings.ui.buttons.resetToTemplate }}</button>
-                <button type="button" class="secondary" (click)="sendTestEmail()" [disabled]="emailSending() || emailTemplates().length === 0">{{ emailStrings.ui.buttons.sendTestEmail }}</button>
+                <button type="button" class="secondary" (click)="sendTestEmail()" [disabled]="emailSending() || emailVerifying() || emailTemplates().length === 0">{{ emailStrings.ui.buttons.sendTestEmail }}</button>
               </div>
               <div class="editor-shell">
                 <div class="editor-toolbar" [attr.aria-label]="emailStrings.ui.toolbar.emailFormatting">
