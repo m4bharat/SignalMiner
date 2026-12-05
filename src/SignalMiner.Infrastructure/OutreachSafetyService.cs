@@ -81,7 +81,7 @@ public sealed class OutreachSafetyService(SignalMinerDbContext db, OutreachPolic
         {
             record.Status = EmailSubmissionStatus.Uncertain;
             record.Details = details;
-            db.OutreachEvents.Add(new OutreachEvent { LeadId = record.LeadId, Type = OutreachEventType.Note,
+            db.OutreachEvents.Add(new OutreachEvent { LeadId = record.LeadId, Type = OutreachEventType.ManualEmailFailed,
                 Body = "Email submission failed or is uncertain; no automatic retry. " + details });
             await db.SaveChangesAsync(CancellationToken.None);
         }

@@ -1005,3 +1005,19 @@ dd {
     grid-template-columns: 1fr 1fr;
   }
 }
+/* Email submission status is independent of the manually editable contact status. */
+.email-sent-status {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  border-radius: 1rem;
+  background: #edf0ed;
+  color: #4b5753;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.email-sent-status.is-sent {
+  background: #dcefe4;
+  color: #20543b;
+}
+.email-sent-status.is-failed { background: #fff0d5; color: #785117; }
+.email-sent-status.is-invalid { background: #fce5e2; color: #962f27; }

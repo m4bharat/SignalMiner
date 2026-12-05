@@ -132,6 +132,16 @@
           <option value="DoNotContact">Do not contact</option>
         </select>
       </label>
+      <label>
+        Email status
+        <select [ngModel]="emailSendStatus()" (ngModelChange)="emailSendStatus.set($event)">
+          <option value="">Any</option>
+          <option value="InvalidEmail">Invalid email</option>
+          <option value="Failed">Failed</option>
+          <option value="Sent">Sent</option>
+          <option value="NotSent">Not sent</option>
+        </select>
+      </label>
       <details class="advanced-filters">
         <summary>More filters</summary>
         <label>Priority group
@@ -296,6 +306,7 @@
             <th>Outreach /10</th>
             <th>Fit</th>
             <th>Contact</th>
+            <th>Email status</th>
             <th>Source</th>
           </tr>
         </thead>
@@ -319,6 +330,13 @@
               <td><meter min="0" max="100" [value]="lead.fitScore"></meter>{{ lead.fitScore }}</td>
               <td>{{ lead.contactStatus }}</td>
               <td>
+                <span class="email-sent-status" [class.is-sent]="lead.emailSendStatus === 'Sent'"
+                  [class.is-failed]="lead.emailSendStatus === 'Failed'" [class.is-invalid]="lead.emailSendStatus === 'InvalidEmail'"
+                  [title]="lead.emailSendStatus === 'Sent' ? 'A non-test email was submitted to SMTP. Delivery is not confirmed.' : lead.emailSendStatus === 'Failed' ? 'Verification was blocked or a send failed/is uncertain. Review history before retrying; this does not mean the address is invalid.' : lead.emailSendStatus === 'InvalidEmail' ? 'The address or receiving domain was confirmed invalid.' : 'No successful or failed non-test attempt recorded.'">
+                  {{ lead.emailSendStatus === 'InvalidEmail' ? 'Invalid email' : lead.emailSendStatus === 'NotSent' ? 'Not sent' : lead.emailSendStatus }}
+                </span>
+              </td>
+              <td>
                 @if (primarySource(lead).url) {
                   <a [href]="primarySource(lead).url" target="_blank">{{ primarySource(lead).label }}</a>
                 } @else {
@@ -328,7 +346,7 @@
             </tr>
           } @empty {
             <tr>
-              <td colspan="7" class="empty">No leads yet. Run discovery or adjust filters.</td>
+              <td colspan="8" class="empty">No leads yet. Run discovery or adjust filters.</td>
             </tr>
           }
         </tbody>
@@ -492,7 +510,7 @@
                           <span>{{ entry.kind }}</span>
                         </span>
                         <span>
-                          {{ entry.isTest ? emailStrings.ui.labels.preparedAt : emailStrings.ui.labels.sentAt }}
+                          {{ entry.kind === 'Failed' ? 'Attempted at' : entry.isTest ? emailStrings.ui.labels.preparedAt : emailStrings.ui.labels.sentAt }}
                           {{ formatContactedAt(entry.occurredAt) }}
                           <span class="email-log-chevron" [class.expanded]="isEmailLogExpanded(entry, index)">v</span>
                         </span>

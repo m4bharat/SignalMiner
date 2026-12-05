@@ -158,7 +158,7 @@ public sealed class OutreachSafetyTests
             await Assert.ThrowsAsync<ManualEmailException>(()=>failed.SendAsync(failureLead.Id,Request(failureLead.PublicEmail),default));
             Assert.Equal(ContactStatus.NotContacted,failureLead.ContactStatus);
             Assert.True(await db.EmailSubmissions.AnyAsync(x=>x.LeadId==failureLead.Id&&x.Status==EmailSubmissionStatus.Uncertain));
-            Assert.True(await db.OutreachEvents.AnyAsync(x=>x.LeadId==failureLead.Id&&x.Type==OutreachEventType.Note));
+            Assert.True(await db.OutreachEvents.AnyAsync(x=>x.LeadId==failureLead.Id&&x.Type==OutreachEventType.ManualEmailFailed));
         }
         finally
         {

@@ -25,6 +25,8 @@ public sealed record LeadDto(
     IReadOnlyList<LeadEmailLogDto> EmailLogs)
 {
     public string? FirstName { get; init; }
+    public bool HasSentEmail { get; init; }
+    public EmailSendStatus EmailSendStatus { get; init; }
     public bool IsEmailVerified { get; init; }
     public string EmailVerificationStatus { get; init; } = "not_checked";
     public string? EmailVerificationSubStatus { get; init; }
@@ -64,6 +66,8 @@ public sealed record LeadDto(
         LeadEmailLogDto.From(lead.OutreachEvents))
     {
         FirstName = lead.FirstName,
+        HasSentEmail = lead.OutreachEvents.Any(evt => evt.Type == OutreachEventType.ManualEmailSent),
+        EmailSendStatus = LeadEmailStatus.From(lead),
         IsEmailVerified = lead.IsEmailVerified,
         EmailVerificationStatus = lead.EmailVerificationStatus,
         EmailVerificationSubStatus = lead.EmailVerificationSubStatus,
@@ -108,7 +112,7 @@ public sealed record LeadEmailLogDto(
 {
     public static IReadOnlyList<LeadEmailLogDto> From(IEnumerable<OutreachEvent> events) =>
         events
-            .Where(evt => evt.Type is OutreachEventType.ManualEmailSent or OutreachEventType.ManualEmailPrepared)
+            .Where(evt => evt.Type is OutreachEventType.ManualEmailSent or OutreachEventType.ManualEmailPrepared or OutreachEventType.ManualEmailFailed)
             .OrderByDescending(evt => evt.OccurredAt)
             .Select(From)
             .ToArray();
@@ -118,7 +122,7 @@ public sealed record LeadEmailLogDto(
         var isTest = evt.Type == OutreachEventType.ManualEmailPrepared;
         return new LeadEmailLogDto(
             evt.OccurredAt,
-            isTest ? EmailStrings.TestEmailKind : EmailStrings.SentEmailKind,
+            isTest ? EmailStrings.TestEmailKind : evt.Type == OutreachEventType.ManualEmailFailed ? "Failed" : EmailStrings.SentEmailKind,
             ExtractLineValue(evt.Body, EmailStrings.TemplateLabel),
             evt.Body,
             isTest);

@@ -486,6 +486,8 @@ public sealed class DiscoveryTests
             new ManualEmailService(repository, delivery, safety, verifier).SendAsync(lead.Id, request, default));
 
         Assert.Equal(422, error.StatusCode);
+        Assert.Contains("verification was inconclusive", error.Message);
+        Assert.Contains("does not mean the address or domain is invalid", error.Message);
         Assert.Contains(rejectedEmail!, verifier.Calls);
         Assert.Empty(delivery.Messages);
         Assert.Equal(0, safety.Begun);
@@ -495,7 +497,8 @@ public sealed class DiscoveryTests
         Assert.Equal(rejectedField == "to" ? "greylisted" : "mailbox_accepted", lead.EmailVerificationSubStatus);
         Assert.NotNull(lead.EmailVerificationCheckedAt);
         Assert.Equal(ContactStatus.NotContacted, lead.ContactStatus);
-        Assert.Empty(lead.OutreachEvents);
+        Assert.Equal(OutreachEventType.ManualEmailFailed, Assert.Single(lead.OutreachEvents).Type);
+        Assert.Equal(EmailSendStatus.Failed, SignalMiner.Api.Dtos.LeadDto.From(lead).EmailSendStatus);
     }
 
     [Fact]

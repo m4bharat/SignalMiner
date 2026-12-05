@@ -64,6 +64,7 @@ interface OutreachCapacity { dailySendLimit: number; delayBetweenMessagesSeconds
 interface ReviewedEmail { lead: Lead; preview: EmailPreview | null; form: FormData | null; warning: string; }
 
 interface Lead {
+  emailSendStatus: 'InvalidEmail' | 'Failed' | 'Sent' | 'NotSent';
   suppression?: Suppression;
   firstName?: string;
   lastName?: string;
@@ -95,6 +96,7 @@ interface Lead {
   company?: { name: string; domain?: string; summary?: string };
   sourceProfiles?: SourceProfile[];
   emailLogs?: LeadEmailLog[];
+  hasSentEmail: boolean;
 }
 
 interface LeadEmailLog {
@@ -209,6 +211,7 @@ export class AppComponent {
   protected readonly minOutreachScore = signal<number | null>(null);
   protected readonly maxOutreachScore = signal<number | null>(null);
   protected readonly hasEmail = signal('');
+  protected readonly emailSendStatus = signal('');
   protected readonly hasLinkedIn = signal('');
   protected readonly hasWebsite = signal('');
   protected readonly sortBy = signal('rank');
@@ -322,7 +325,7 @@ export class AppComponent {
     this.search();
   }
 
-  protected search(resetPage = true): void {
+  protected search(resetPage = true, preserveDraft = false): void {
     const min = this.minOutreachScore();
     const max = this.maxOutreachScore();
     if ([min, max].some(value => value !== null && (!Number.isFinite(value) || value < 0 || value > 10)) ||
@@ -344,6 +347,7 @@ export class AppComponent {
       priorityGroup: this.priorityGroup().trim(), segment: this.segment().trim(),
       country: this.country().trim(), company: this.companyFilter().trim(),
       hasEmail: this.hasEmail(), hasLinkedIn: this.hasLinkedIn(), hasWebsite: this.hasWebsite(),
+      emailSendStatus: this.emailSendStatus(),
       sortBy: this.sortBy()
     })) {
       if (value) params = params.set(key, value);
@@ -364,7 +368,10 @@ export class AppComponent {
         this.total.set(result.total);
         this.pruneSelectedLeadIds(result.items);
         const firstLead = result.items[0] ?? null;
-        if (firstLead) {
+        if (preserveDraft && this.selectedLead()) {
+          const refreshedLead = result.items.find(lead => lead.id === this.selectedLead()!.id);
+          if (refreshedLead) this.selectedLead.set(refreshedLead);
+        } else if (firstLead) {
           this.prepareLeadEmail(firstLead);
         } else {
           this.selectedLead.set(null);
@@ -372,7 +379,7 @@ export class AppComponent {
         }
         if (this.page() > this.totalPages()) {
           this.page.set(this.totalPages());
-          this.search(false);
+          this.search(false, preserveDraft);
           return;
         }
         this.loading.set(false);
@@ -496,6 +503,7 @@ export class AppComponent {
     this.minOutreachScore.set(null);
     this.maxOutreachScore.set(null);
     this.hasEmail.set('');
+    this.emailSendStatus.set('');
     this.hasLinkedIn.set('');
     this.hasWebsite.set('');
     this.sortBy.set('rank');
@@ -905,7 +913,7 @@ export class AppComponent {
         this.selectedLeadIds.update(ids => new Set([...ids].filter(id => id !== updated.id)));
       }, item => item.preview!.recipient, policy.delayBetweenMessagesSeconds, this.sendStop.signal, state => this.sendProgress.set(state));
       this.message.set(`Selected emails: ${result.sent} submitted, ${result.failed} failed/uncertain, ${result.skipped} suppressed/skipped, ${result.stopped} stopped. Check history before any manual retry.`);
-    } finally { this.emailSending.set(false); this.loading.set(false); this.sendStop = null; await this.loadOutreachPolicy(); }
+    } finally { this.emailSending.set(false); this.loading.set(false); this.sendStop = null; await this.loadOutreachPolicy(); this.search(false); }
   }
 
   private submitEmail(preview: EmailPreview): void {
@@ -937,6 +945,7 @@ export class AppComponent {
         this.showToast('error', EmailStrings.ui.toasts.emailFailedTitle, errorMessage);
         this.loading.set(false);
         this.emailSending.set(false);
+        this.search(false, true);
       }
     });
   }

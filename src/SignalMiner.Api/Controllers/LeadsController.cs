@@ -200,6 +200,8 @@ public sealed class LeadsController(
         [FromQuery] decimal? minOutreachScore,
         [FromQuery] decimal? maxOutreachScore,
         [FromQuery] string? sortBy,
+        [FromQuery] bool? hasSentEmail = null,
+        [FromQuery] EmailSendStatus? emailSendStatus = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
         CancellationToken cancellationToken = default)
@@ -209,6 +211,8 @@ public sealed class LeadsController(
             return BadRequest(new { message = "Outreach scores must be between 0 and 10, with minimum no greater than maximum." });
         if (sortBy is not (null or "" or "rank" or "outreach" or "fit" or "name" or "recent"))
             return BadRequest(new { message = "Choose a valid sort order." });
+        if (emailSendStatus.HasValue && !Enum.IsDefined(emailSendStatus.Value))
+            return BadRequest(new { message = "Choose a valid email status." });
 
         var result = await repository.SearchAsync(
             new LeadSearchRequest(
@@ -223,7 +227,7 @@ public sealed class LeadsController(
                 hasWebsite,
                 page <= 0 ? 1 : page,
                 pageSize <= 0 ? 25 : pageSize,
-                priorityGroup, segment, country, company, minOutreachScore, maxOutreachScore, sortBy),
+                priorityGroup, segment, country, company, minOutreachScore, maxOutreachScore, sortBy, hasSentEmail, emailSendStatus),
             cancellationToken);
 
         var suppressed = await suppression.FindAsync(result.Items.Select(x => x.PublicEmail).OfType<string>(), cancellationToken);

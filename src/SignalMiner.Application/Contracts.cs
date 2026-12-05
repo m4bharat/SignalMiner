@@ -29,7 +29,9 @@ public sealed record LeadSearchRequest(
     string? Company = null,
     decimal? MinOutreachScore = null,
     decimal? MaxOutreachScore = null,
-    string? SortBy = null);
+    string? SortBy = null,
+    bool? HasSentEmail = null,
+    EmailSendStatus? EmailSendStatus = null);
 
 public sealed record UpdateOutreachStatusRequest(ContactStatus Status, string? Note);
 

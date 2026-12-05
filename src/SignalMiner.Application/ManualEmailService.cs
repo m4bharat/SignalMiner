@@ -97,12 +97,25 @@ public sealed class ManualEmailService(
             catch (ManualEmailException ex) when (ex.StatusCode == 503)
             {
                 if (isLeadEmail) await SaveVerificationAsync(lead, false, "unavailable", null);
+                if (!request.IsTest) await RecordVerificationFailureAsync(lead, "Email verification is unavailable.");
                 throw;
             }
             if (isLeadEmail)
                 await SaveVerificationAsync(lead, verification.CanReceiveMail, verification.Status, verification.SubStatus);
             if (!verification.CanReceiveMail)
-                throw new ManualEmailException($"Email not sent: {recipient} could not be confirmed as a valid receiving mailbox ({verification.Status}/{verification.SubStatus}). Invalid, risky, catch-all and unknown results are blocked.", 422);
+            {
+                var explanation = verification.Status switch
+                {
+                    "unknown" => "Mailbox verification was inconclusive. This does not mean the address or domain is invalid. The receiving server may refuse verification, or the network check may have failed. Sending remains blocked because verified-only sending is enabled.",
+                    "catch-all" => "The domain accepts mail for random addresses, so this specific mailbox could not be verified. This does not mean the domain is invalid. Sending remains blocked because verified-only sending is enabled.",
+                    "do_not_mail" => "The address is blocked by the configured verification policy.",
+                    "invalid" => "The verification check reported an invalid address or a domain that cannot receive mail.",
+                    _ => "The verification result does not satisfy the verified-only sending policy."
+                };
+                var failure = $"Email not sent to {recipient}. {explanation} Result: {verification.Status}/{verification.SubStatus}.";
+                if (!request.IsTest) await RecordVerificationFailureAsync(lead, failure);
+                throw new ManualEmailException(failure, 422);
+            }
         }
 
         await using var lease = request.IsTest ? null : await safety.BeginAsync(leadId,
@@ -154,6 +167,13 @@ public sealed class ManualEmailService(
         lead.EmailVerificationCheckedAt = DateTimeOffset.UtcNow;
         lead.UpdatedAt = lead.EmailVerificationCheckedAt.Value;
         // Persist the outcome even when sending is rejected or SMTP subsequently fails.
+        await repository.SaveChangesAsync(CancellationToken.None);
+    }
+
+    private async Task RecordVerificationFailureAsync(Lead lead, string details)
+    {
+        repository.AddOutreachEvent(lead, new OutreachEvent { Type = OutreachEventType.ManualEmailFailed, Body = details });
+        lead.UpdatedAt = DateTimeOffset.UtcNow;
         await repository.SaveChangesAsync(CancellationToken.None);
     }
 

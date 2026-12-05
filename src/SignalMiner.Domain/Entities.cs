@@ -57,8 +57,11 @@ public enum OutreachEventType
     ManualEmailPrepared,
     ManualEmailSent,
     CallLogged,
-    StatusChanged
+    StatusChanged,
+    ManualEmailFailed
 }
+
+public enum EmailSendStatus { NotSent, InvalidEmail, Failed, Sent }
 
 public sealed class Lead
 {

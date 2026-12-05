@@ -70,10 +70,20 @@ public sealed class LeadRepository(SignalMinerDbContext db) : ILeadRepository
             query = query.Where(x => x.ContactStatus == request.ContactStatus);
         }
 
+        if (request.HasSentEmail is not null)
+        {
+            query = request.HasSentEmail.Value
+                ? query.Where(x => x.OutreachEvents.Any(evt => evt.Type == OutreachEventType.ManualEmailSent))
+                : query.Where(x => !x.OutreachEvents.Any(evt => evt.Type == OutreachEventType.ManualEmailSent));
+        }
+
         if (request.Status is not null)
         {
             query = query.Where(x => x.Status == request.Status);
         }
+
+        if (request.EmailSendStatus is { } emailSendStatus)
+            query = query.Where(LeadEmailStatus.Matches(emailSendStatus));
 
         if (request.SourceKind is not null)
         {
