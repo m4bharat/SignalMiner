@@ -2,6 +2,17 @@ using SignalMiner.Application;
 using SignalMiner.Domain;
 namespace SignalMiner.Tests;
 
+internal sealed class TestEmailVerifier : IEmailVerifier
+{
+    public List<string> Calls { get; } = [];
+    public Func<string, EmailVerificationResult> Result { get; init; } = _ => new("valid", "mailbox_accepted");
+    public Task<EmailVerificationResult> VerifyAsync(string email, CancellationToken token)
+    {
+        Calls.Add(email);
+        return Task.FromResult(Result(email));
+    }
+}
+
 internal sealed class TestSafety : IOutreachSafety
 {
     public int Submitted;

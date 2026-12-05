@@ -6,7 +6,8 @@ namespace SignalMiner.Application;
 public sealed class ManualEmailService(
     ILeadRepository repository,
     IEmailDeliveryService delivery,
-    IOutreachSafety safety) : IManualEmailService
+    IOutreachSafety safety,
+    IEmailVerifier verifier) : IManualEmailService
 {
     private const int MaxAttachmentCount = 5;
     private const int MaxTotalAttachmentBytes = 10 * 1024 * 1024;
@@ -82,6 +83,28 @@ public sealed class ManualEmailService(
             throw new ManualEmailException(EmailStrings.AttachmentsTooLarge);
         }
 
+        var recipients = new[] { toEmail }.Concat(request.IsTest ? [] : cc).Concat(request.IsTest ? [] : bcc)
+            .Select(EmailAddress.Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        foreach (var recipient in recipients)
+        {
+            // A test inbox or CC/BCC result must never overwrite the selected lead's mailbox status.
+            var isLeadEmail = !request.IsTest && string.Equals(recipient, leadEmail, StringComparison.OrdinalIgnoreCase);
+            EmailVerificationResult verification;
+            try
+            {
+                verification = await verifier.VerifyAsync(recipient, cancellationToken);
+            }
+            catch (ManualEmailException ex) when (ex.StatusCode == 503)
+            {
+                if (isLeadEmail) await SaveVerificationAsync(lead, false, "unavailable", null);
+                throw;
+            }
+            if (isLeadEmail)
+                await SaveVerificationAsync(lead, verification.CanReceiveMail, verification.Status, verification.SubStatus);
+            if (!verification.CanReceiveMail)
+                throw new ManualEmailException($"Email not sent: {recipient} could not be confirmed as a valid receiving mailbox ({verification.Status}/{verification.SubStatus}). Invalid, risky, catch-all and unknown results are blocked.", 422);
+        }
+
         await using var lease = request.IsTest ? null : await safety.BeginAsync(leadId,
             new[] { toEmail }.Concat(cc).Concat(bcc).ToArray(), cancellationToken);
         EmailDeliveryResult deliveryResult;
@@ -121,6 +144,17 @@ public sealed class ManualEmailService(
         if (lease is not null) await lease.SubmittedAsync(deliveryResult);
         await repository.SaveChangesAsync(CancellationToken.None);
         return lead;
+    }
+
+    private async Task SaveVerificationAsync(Lead lead, bool verified, string status, string? subStatus)
+    {
+        lead.IsEmailVerified = verified;
+        lead.EmailVerificationStatus = status;
+        lead.EmailVerificationSubStatus = subStatus;
+        lead.EmailVerificationCheckedAt = DateTimeOffset.UtcNow;
+        lead.UpdatedAt = lead.EmailVerificationCheckedAt.Value;
+        // Persist the outcome even when sending is rejected or SMTP subsequently fails.
+        await repository.SaveChangesAsync(CancellationToken.None);
     }
 
     private static string BuildOutreachEventBody(SendManualEmailRequest request, string toEmail, EmailDeliveryResult deliveryResult)

@@ -81,6 +81,10 @@ public sealed class Lead
     public string? SourceSheet { get; set; }
     public string? RoleTitle { get; set; }
     public string? PublicEmail { get; set; }
+    public bool IsEmailVerified { get; set; }
+    public string EmailVerificationStatus { get; set; } = "not_checked";
+    public string? EmailVerificationSubStatus { get; set; }
+    public DateTimeOffset? EmailVerificationCheckedAt { get; set; }
     public string? WebsiteUrl { get; set; }
     public string? GitHubUrl { get; set; }
     public string? XUrl { get; set; }

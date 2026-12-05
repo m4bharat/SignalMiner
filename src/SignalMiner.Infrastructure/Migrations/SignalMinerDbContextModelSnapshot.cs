@@ -131,6 +131,18 @@ namespace SignalMiner.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("EmailVerificationCheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EmailVerificationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("not_checked");
+
+                    b.Property<string>("EmailVerificationSubStatus")
+                        .HasColumnType("text");
+
                     b.Property<string>("FirstName")
                         .HasColumnType("text");
 
@@ -139,6 +151,11 @@ namespace SignalMiner.Infrastructure.Migrations
 
                     b.Property<string>("GitHubUrl")
                         .HasColumnType("text");
+
+                    b.Property<bool>("IsEmailVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsImported")
                         .HasColumnType("boolean");

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using SignalMiner.Application;
+using SignalMiner.Verification;
 
 namespace SignalMiner.Infrastructure;
 
@@ -57,6 +58,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILeadWorkflow, LeadWorkflow>();
         services.AddScoped<IManualEmailService, ManualEmailService>();
         services.AddScoped<IEmailDeliveryService, SmtpEmailDeliveryService>();
+        services.AddSignalMinerVerification(configuration);
         services.AddScoped<IWebsiteExtractionService, WebsiteExtractionService>();
         services.AddHttpClient<IXDiscoveryService, XDiscoveryService>(client =>
         {

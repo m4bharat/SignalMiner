@@ -413,7 +413,7 @@ public sealed class DiscoveryTests
         };
         var repository = new SingleLeadRepository(lead);
         var delivery = new RecordingEmailDeliveryService();
-        var service = new ManualEmailService(repository, delivery, new TestSafety());
+        var service = new ManualEmailService(repository, delivery, new TestSafety(), new TestEmailVerifier());
 
         var updated = await service.SendAsync(
             lead.Id,
@@ -447,18 +447,113 @@ public sealed class DiscoveryTests
         Assert.Contains($"{EmailStrings.AttachmentsLabel} overview.pdf", evt.Body);
         Assert.Equal(ContactStatus.Contacted, evt.NewContactStatus);
         Assert.True(repository.WasSaved);
+        Assert.True(lead.IsEmailVerified);
+        Assert.Equal("valid", lead.EmailVerificationStatus);
+        Assert.Equal("mailbox_accepted", lead.EmailVerificationSubStatus);
+        Assert.NotNull(lead.EmailVerificationCheckedAt);
     }
 
     [Fact]
     public async Task ManualEmailService_RejectsLeadWithoutEmail()
     {
         var lead = new Lead { DisplayName = "LinkedIn Only" };
-        var service = new ManualEmailService(new SingleLeadRepository(lead), new RecordingEmailDeliveryService(), new TestSafety());
+        var service = new ManualEmailService(new SingleLeadRepository(lead), new RecordingEmailDeliveryService(), new TestSafety(), new TestEmailVerifier());
 
         var exception = await Assert.ThrowsAsync<ManualEmailException>(() =>
             service.SendAsync(lead.Id, new SendManualEmailRequest(null, "Hello", "Body", null, null, null, null, []), CancellationToken.None));
 
         Assert.Equal(EmailStrings.RecipientRequired, exception.Message);
+    }
+
+    [Theory]
+    [InlineData("to", false)]
+    [InlineData("cc", false)]
+    [InlineData("bcc", false)]
+    [InlineData("to", true)]
+    public async Task ManualEmailService_BlocksUnverifiedRecipientBeforeReservationOrDelivery(string rejectedField, bool selected)
+    {
+        var lead = new Lead { DisplayName = "Alex Example", FirstName = "Alex", PublicEmail = "alex@example.com" };
+        var repository = new SingleLeadRepository(lead);
+        var delivery = new RecordingEmailDeliveryService();
+        var safety = new TestSafety();
+        var rejectedEmail = rejectedField == "to" ? lead.PublicEmail : $"{rejectedField}@example.com";
+        var verifier = new TestEmailVerifier { Result = email => email == rejectedEmail ? new("unknown", "greylisted") : new("valid", "mailbox_accepted") };
+        var request = new SendManualEmailRequest(lead.PublicEmail, "Hello", "Hello Alex", null, null,
+            selected ? null : "cc@example.com", selected ? null : "bcc@example.com", [],
+            TemplateId: "intro", TemplateVersion: "1", IsSelectedSend: selected);
+
+        var error = await Assert.ThrowsAsync<ManualEmailException>(() =>
+            new ManualEmailService(repository, delivery, safety, verifier).SendAsync(lead.Id, request, default));
+
+        Assert.Equal(422, error.StatusCode);
+        Assert.Contains(rejectedEmail!, verifier.Calls);
+        Assert.Empty(delivery.Messages);
+        Assert.Equal(0, safety.Begun);
+        Assert.True(repository.WasSaved);
+        Assert.Equal(rejectedField != "to", lead.IsEmailVerified);
+        Assert.Equal(rejectedField == "to" ? "unknown" : "valid", lead.EmailVerificationStatus);
+        Assert.Equal(rejectedField == "to" ? "greylisted" : "mailbox_accepted", lead.EmailVerificationSubStatus);
+        Assert.NotNull(lead.EmailVerificationCheckedAt);
+        Assert.Equal(ContactStatus.NotContacted, lead.ContactStatus);
+        Assert.Empty(lead.OutreachEvents);
+    }
+
+    [Fact]
+    public async Task ManualEmailService_VerifiesEveryDistinctActualRecipient()
+    {
+        var lead = new Lead { DisplayName = "Alex", PublicEmail = "alex@example.com" };
+        var verifier = new TestEmailVerifier();
+        var delivery = new RecordingEmailDeliveryService();
+        var service = new ManualEmailService(new SingleLeadRepository(lead), delivery, new TestSafety(), verifier);
+        await service.SendAsync(lead.Id, new(lead.PublicEmail, "Hi", "Hello", null, null,
+            "cc@example.com; ALEX@example.com", "bcc@example.com", []), default);
+        Assert.Equal(new[] { "alex@example.com", "cc@example.com", "bcc@example.com" }, verifier.Calls);
+        Assert.Single(delivery.Messages);
+    }
+
+    [Fact]
+    public async Task ManualEmailService_VerifierOutageBlocksTestInboxToo()
+    {
+        var lead = new Lead { DisplayName = "Alex", PublicEmail = "alex@example.com" };
+        var verifier = new TestEmailVerifier { Result = _ => throw new ManualEmailException("Unavailable", 503) };
+        var delivery = new RecordingEmailDeliveryService();
+        var safety = new TestSafety();
+        var service = new ManualEmailService(new SingleLeadRepository(lead), delivery, safety, verifier);
+        var error = await Assert.ThrowsAsync<ManualEmailException>(() => service.SendAsync(lead.Id,
+            new(lead.PublicEmail, "Hi", "Hello", null, null, "cc@example.com", "bcc@example.com", [], IsTest: true), default));
+        Assert.Equal(503, error.StatusCode);
+        Assert.Equal(EmailStrings.SenderEmail, Assert.Single(verifier.Calls));
+        Assert.Empty(delivery.Messages);
+        Assert.Equal(0, safety.Begun);
+        Assert.False(lead.IsEmailVerified);
+        Assert.Equal("not_checked", lead.EmailVerificationStatus);
+        Assert.Null(lead.EmailVerificationCheckedAt);
+    }
+
+    [Fact]
+    public async Task ManualEmailService_PersistsUnavailableAndClearsPriorApproval()
+    {
+        var lead = new Lead { DisplayName = "Alex", PublicEmail = "alex@example.com", IsEmailVerified = true,
+            EmailVerificationStatus = "valid", EmailVerificationSubStatus = "gold" };
+        var repository = new SingleLeadRepository(lead);
+        var delivery = new RecordingEmailDeliveryService();
+        var safety = new TestSafety();
+        var verifier = new TestEmailVerifier { Result = _ => throw new ManualEmailException("Unavailable", 503) };
+        var service = new ManualEmailService(repository, delivery, safety, verifier);
+        await Assert.ThrowsAsync<ManualEmailException>(() => service.SendAsync(lead.Id,
+            new(lead.PublicEmail, "Hi", "Hello", null, null, null, null, []), default));
+        Assert.True(repository.WasSaved);
+        Assert.False(lead.IsEmailVerified);
+        Assert.Equal("unavailable", lead.EmailVerificationStatus);
+        Assert.Null(lead.EmailVerificationSubStatus);
+        Assert.NotNull(lead.EmailVerificationCheckedAt);
+        Assert.Equal(ContactStatus.NotContacted, lead.ContactStatus);
+        Assert.Empty(delivery.Messages);
+        Assert.Equal(0, safety.Begun);
+        var dto = SignalMiner.Api.Dtos.LeadDto.From(lead);
+        Assert.False(dto.IsEmailVerified);
+        Assert.Equal("unavailable", dto.EmailVerificationStatus);
+        Assert.Equal(lead.EmailVerificationCheckedAt, dto.EmailVerificationCheckedAt);
     }
 
     [Fact]
@@ -468,7 +563,7 @@ public sealed class DiscoveryTests
         var repository = new SingleLeadRepository(lead);
         var delivery = new RecordingEmailDeliveryService();
         var exception = await Assert.ThrowsAsync<ManualEmailException>(() =>
-            new ManualEmailService(repository, delivery, new TestSafety()).SendAsync(lead.Id,
+            new ManualEmailService(repository, delivery, new TestSafety(), new TestEmailVerifier()).SendAsync(lead.Id,
                 new SendManualEmailRequest(lead.PublicEmail, "Hello", "Body", null, null, null, null, []), default));
         Assert.Equal(EmailStrings.DoNotContact, exception.Message);
         Assert.Empty(delivery.Messages);
@@ -487,7 +582,7 @@ public sealed class DiscoveryTests
         };
         var repository = new SingleLeadRepository(lead);
         var delivery = new RecordingEmailDeliveryService();
-        var service = new ManualEmailService(repository, delivery, new TestSafety());
+        var service = new ManualEmailService(repository, delivery, new TestSafety(), new TestEmailVerifier());
 
         var exception = await Assert.ThrowsAsync<ManualEmailException>(() =>
             service.SendAsync(
@@ -511,7 +606,7 @@ public sealed class DiscoveryTests
             ContactStatus = ContactStatus.NotContacted
         };
         var repository = new SingleLeadRepository(lead);
-        var service = new ManualEmailService(repository, new FailingEmailDeliveryService(), new TestSafety());
+        var service = new ManualEmailService(repository, new FailingEmailDeliveryService(), new TestSafety(), new TestEmailVerifier());
 
         var exception = await Assert.ThrowsAsync<ManualEmailException>(() =>
             service.SendAsync(
@@ -522,7 +617,9 @@ public sealed class DiscoveryTests
         Assert.Equal("Provider rejected the message.", exception.Message);
         Assert.Equal(ContactStatus.NotContacted, lead.ContactStatus);
         Assert.Empty(lead.OutreachEvents);
-        Assert.False(repository.WasSaved);
+        Assert.True(repository.WasSaved);
+        Assert.True(lead.IsEmailVerified);
+        Assert.Equal("valid", lead.EmailVerificationStatus);
     }
 
     [Fact]
@@ -536,7 +633,7 @@ public sealed class DiscoveryTests
         };
         var repository = new SingleLeadRepository(lead);
         var delivery = new RecordingEmailDeliveryService();
-        var service = new ManualEmailService(repository, delivery, new TestSafety());
+        var service = new ManualEmailService(repository, delivery, new TestSafety(), new TestEmailVerifier());
 
         await service.SendAsync(
             lead.Id,

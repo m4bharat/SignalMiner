@@ -93,8 +93,18 @@ public sealed class OutreachSafetyTests
             var existing = new Lead { DisplayName="Existing", PublicEmail="existing@example.com", IsImported=true };
             existing.OutreachEvents.Add(new OutreachEvent { Type=OutreachEventType.ManualEmailSent, Body="Prior history", OccurredAt=DateTimeOffset.UtcNow.AddDays(-1) });
             db.Leads.Add(existing); await db.SaveChangesAsync();
+            // The pre-migration schema did not have recipient verification fields.
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "Leads" DROP COLUMN "IsEmailVerified",
+                    DROP COLUMN "EmailVerificationStatus", DROP COLUMN "EmailVerificationSubStatus",
+                    DROP COLUMN "EmailVerificationCheckedAt";
+                """);
             await db.Database.MigrateAsync();
             await db.Database.MigrateAsync();
+            await db.Entry(existing).ReloadAsync();
+            Assert.False(existing.IsEmailVerified);
+            Assert.Equal("not_checked", existing.EmailVerificationStatus);
+            Assert.Null(existing.EmailVerificationCheckedAt);
             Assert.True(await db.Leads.AnyAsync(x=>x.Id==existing.Id && x.IsImported));
             Assert.Equal(1,await db.OutreachEvents.CountAsync()); Assert.Equal(1,await db.EmailSubmissions.CountAsync());
 
@@ -111,14 +121,14 @@ public sealed class OutreachSafetyTests
                 Assert.Single(await db.OutreachEvents.Where(x=>x.LeadId==lead.Id).ToListAsync());
                 Assert.Single(await suppressions.FindAsync([lead.PublicEmail],default));
                 var delivery=new FakeDelivery();
-                var sender=new ManualEmailService(new LeadRepository(db),delivery,new OutreachSafetyService(db,new(50,1)));
+                var sender=new ManualEmailService(new LeadRepository(db),delivery,new OutreachSafetyService(db,new(50,1)),new TestEmailVerifier());
                 await Assert.ThrowsAsync<ManualEmailException>(()=>sender.SendAsync(lead.Id,Request(lead.PublicEmail.Trim()),default));
                 Assert.Equal(0,delivery.Calls);
             }
             var duplicate=new Lead { DisplayName="Alias", PublicEmail=" HARDBOUNCE@example.com " };
             db.Leads.Add(duplicate);await db.SaveChangesAsync();
             var suppressedDelivery=new FakeDelivery();
-            await Assert.ThrowsAsync<ManualEmailException>(()=>new ManualEmailService(new LeadRepository(db),suppressedDelivery,new OutreachSafetyService(db,new(50,1)))
+            await Assert.ThrowsAsync<ManualEmailException>(()=>new ManualEmailService(new LeadRepository(db),suppressedDelivery,new OutreachSafetyService(db,new(50,1)),new TestEmailVerifier())
                 .SendAsync(duplicate.Id,Request("hardbounce@example.com"),default));
             Assert.Equal(0,suppressedDelivery.Calls);
             using var csv=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("Display Name,Professional Email\nBlocked,HardBounce@example.com"));
@@ -127,14 +137,14 @@ public sealed class OutreachSafetyTests
 
             var deliverySuccess=new FakeDelivery();
             var safety=new OutreachSafetyService(db,new(1,1));
-            var manual=new ManualEmailService(new LeadRepository(db),deliverySuccess,safety);
+            var manual=new ManualEmailService(new LeadRepository(db),deliverySuccess,safety,new TestEmailVerifier());
             await manual.SendAsync(existing.Id,Request(existing.PublicEmail!) with {IsTest=true,Cc="hardbounce@example.com"},default);
             Assert.Equal(1,(await safety.CapacityAsync(default)).RemainingCapacity);
             Assert.Empty(deliverySuccess.Last!.Cc);
             await Assert.ThrowsAsync<ManualEmailException>(()=>manual.SendAsync(existing.Id,Request(existing.PublicEmail!) with {Body="Hello {{firstName}}"},default));
             var attempts=Enumerable.Range(0,4).Select(async _=> {
                 await using var concurrent=Context();
-                var service=new ManualEmailService(new LeadRepository(concurrent),new FakeDelivery(),new OutreachSafetyService(concurrent,new(1,1)));
+                var service=new ManualEmailService(new LeadRepository(concurrent),new FakeDelivery(),new OutreachSafetyService(concurrent,new(1,1)),new TestEmailVerifier());
                 try { await service.SendAsync(existing.Id,Request(existing.PublicEmail!),default);return 200; }
                 catch(ManualEmailException ex) { if(ex.StatusCode==429)Assert.Equal(0,ex.RemainingCapacity);return ex.StatusCode; }
             });
@@ -144,7 +154,7 @@ public sealed class OutreachSafetyTests
             Assert.Equal(2,await db.OutreachEvents.CountAsync(x=>x.Type==OutreachEventType.ManualEmailSent));
 
             var failureLead=new Lead {DisplayName="Failure",PublicEmail="failure@example.com"};db.Leads.Add(failureLead);await db.SaveChangesAsync();
-            var failed=new ManualEmailService(new LeadRepository(db),new FakeDelivery(true),new OutreachSafetyService(db,new(2,1)));
+            var failed=new ManualEmailService(new LeadRepository(db),new FakeDelivery(true),new OutreachSafetyService(db,new(2,1)),new TestEmailVerifier());
             await Assert.ThrowsAsync<ManualEmailException>(()=>failed.SendAsync(failureLead.Id,Request(failureLead.PublicEmail),default));
             Assert.Equal(ContactStatus.NotContacted,failureLead.ContactStatus);
             Assert.True(await db.EmailSubmissions.AnyAsync(x=>x.LeadId==failureLead.Id&&x.Status==EmailSubmissionStatus.Uncertain));

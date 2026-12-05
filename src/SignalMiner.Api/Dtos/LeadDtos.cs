@@ -25,6 +25,10 @@ public sealed record LeadDto(
     IReadOnlyList<LeadEmailLogDto> EmailLogs)
 {
     public string? FirstName { get; init; }
+    public bool IsEmailVerified { get; init; }
+    public string EmailVerificationStatus { get; init; } = "not_checked";
+    public string? EmailVerificationSubStatus { get; init; }
+    public DateTimeOffset? EmailVerificationCheckedAt { get; init; }
     public EmailSuppression? Suppression { get; init; }
     public string? LastName { get; init; }
     public int? Rank { get; init; }
@@ -60,6 +64,10 @@ public sealed record LeadDto(
         LeadEmailLogDto.From(lead.OutreachEvents))
     {
         FirstName = lead.FirstName,
+        IsEmailVerified = lead.IsEmailVerified,
+        EmailVerificationStatus = lead.EmailVerificationStatus,
+        EmailVerificationSubStatus = lead.EmailVerificationSubStatus,
+        EmailVerificationCheckedAt = lead.EmailVerificationCheckedAt,
         LastName = lead.LastName,
         Rank = lead.Rank,
         PriorityGroup = lead.PriorityGroup,

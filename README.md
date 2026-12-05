@@ -103,6 +103,30 @@ $env:Email__Smtp__Password='your-app-password-or-mailbox-password'
 
 Titan may require third-party email access to be enabled. If two-factor authentication is enabled, use a Titan application password.
 
+### Required recipient verification
+
+To host only verification remotely while keeping sending and the database local, use the standalone [SignalMiner.Verifier service](src/SignalMiner.Verifier/README.md). Set `Email:Verification:RemoteUrl` and `RemoteApiKey` on the local API after deploying and testing that service. When configured, local DNS/SMTP probes are replaced by an authenticated HTTPS call; remote failures block sending without local fallback. The following describes the probe engine used by that service (or by the API when no remote URL is configured).
+
+Every send (individual, selected, and test inbox) uses SignalMiner's own verifier immediately before reserving capacity or submitting to SMTP. No verification-service account, API key or credits are required. To, CC and BCC must all pass; one rejected recipient blocks the entire message. Test sends verify only the test inbox because CC/BCC are removed.
+
+```powershell
+$env:Email__Verification__HeloDomain='yourdomain.com'
+$env:Email__Verification__ProbeSender='you@yourdomain.com'
+$env:Email__Verification__TimeoutSeconds='40'
+```
+
+Set the probe identity to your real sending domain/mailbox and restart the API. Defaults use `Email:Smtp:FromEmail` when the verification identity is omitted. DNS uses the operating system's configured resolvers, with TTL caching. The verifier checks syntax and IDN domains, rejects configured `Email:Verification:BlockedDomains` (including subdomains), resolves MX in priority order, respects null MX, and uses the RFC 5321 address-record fallback only if no MX exists. The checked-in blocklist is a small starter list, not an exhaustive disposable/spamtrap database; maintain it yourself. Quoted local parts and non-ASCII local parts are `unknown` because this verifier does not implement SMTPUTF8.
+
+The server needs outbound TCP **port 25** to recipient mail exchangers, independent of the authenticated SMTP relay's port 465/587. Many residential/cloud networks block this port. Probes use EHLO, opportunistic STARTTLS with certificate validation, MAIL FROM and RCPT TO, then a fresh transaction with a random control address. No DATA, authentication, body, or attachments are sent. A recipient accepted with 250 and a control explicitly rejected with enhanced status 5.1.1 returns `valid/mailbox_accepted`. An accepted control returns `catch-all/accept_all`. An explicit recipient 5.1.1 rejection returns `invalid/mailbox_not_found`. Generic 550 policy blocks, 4xx/greylisting, 252/forwarding, failed TLS, connection failures, malformed replies and timeouts are `unknown` and block sending. Only connection failures allow a bounded attempt at a backup MX; policy/greylisting results are not retried. Probes are serialized per API instance, with a total deadline and bounded responses; private/reserved MX IPs are blocked and connections pin the validated IP.
+
+Only `valid/mailbox_accepted` passes in production. Invalid, blocked-domain, catch-all and unknown results return HTTP 422 without consuming sending capacity, submitting a message or marking the lead contacted. Approvals are not cached: each send rechecks. Selected sending continues past verification rejections; existing server/SMTP/network failures stop the run. Probe cancellation propagates. The existing suppression list remains authoritative for known hard bounces, complaints and unsubscribes.
+
+Verification reduces invalid-recipient bounces; it cannot guarantee delivery or inbox placement. Sender reputation, recipient filters and mailbox changes still matter. Configure SPF, DKIM and DMARC for the actual sending domain with your email provider, monitor bounces/complaints, and suppress failed recipients. See [Google's sender guidelines](https://support.google.com/mail/answer/81126).
+
+The `Leads` table and lead API responses include `IsEmailVerified`, `EmailVerificationStatus`, `EmailVerificationSubStatus` and `EmailVerificationCheckedAt`. Existing and new leads start with `false` / `not_checked` and no check time. Each non-test send persists the lead recipient's latest result before SMTP, including rejected/unknown results; unexpected verifier unavailability clears the flag and records `unavailable`. Sub-status preserves details such as `temporary_rejection`, `mailbox_not_found` or `accept_all`; only a result allowed by the strict policy sets the flag. A failed CC/BCC check does not overwrite the lead's own mailbox result, and test-inbox checks do not update the lead's verification fields. The additive `LeadEmailVerification` migration runs at API/worker startup; restart the updated services to apply it.
+
+This is a conservative DNS/SMTP verifier, not a demonstrated replacement for a commercial service's accuracy, reputation intelligence or spamtrap datasets. Servers can defer rejection until DATA, mask nonexistent mailboxes, or change behavior between checks. RFC 5321 explicitly permits ambiguous verification responses. Measure real bounce outcomes before making accuracy claims; inbox placement cannot be inferred from RCPT acceptance.
+
 ## Fresh database and workbook import
 
 Configure the same `ConnectionStrings:SignalMiner` for the API and worker (or `ConnectionStrings__SignalMiner`). Stop older API/worker instances before upgrading, back up the database, then start the updated API followed by the worker. Startup now runs EF Core migrations before Hangfire. `20260906211047_OutreachSafety` adopts the current imported-lead schema without recreating existing tables, preserves leads/events, creates suppression/submission tables, and seeds submission history from existing non-test email events. It also supports an empty database. Incompatible older schemas fail rather than being wiped. Rollbacks that would discard suppression/history are deliberately blocked; use a reviewed forward migration.

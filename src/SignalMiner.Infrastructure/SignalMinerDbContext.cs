@@ -28,6 +28,8 @@ public sealed class SignalMinerDbContext(DbContextOptions<SignalMinerDbContext> 
             entity.HasIndex(x => x.ContactStatus);
             entity.Property(x => x.ScoreRationale).HasMaxLength(1000);
             entity.Property(x => x.OutreachFitScore).HasPrecision(4, 2);
+            entity.Property(x => x.IsEmailVerified).HasDefaultValue(false);
+            entity.Property(x => x.EmailVerificationStatus).HasDefaultValue("not_checked");
         });
 
         modelBuilder.Entity<Company>()
